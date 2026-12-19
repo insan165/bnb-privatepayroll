@@ -1,0 +1,22 @@
+{
+  "name": "privatepayroll-bnb",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Private creator/freelancer payroll on BNB Chain with Hinkal shielded transfers and selective disclosure",
+  "type": "module",
+  "scripts": {
+    "compile": "node scripts/compile.mjs",
+    "test": "node scripts/test-local.mjs",
+    "deploy:testnet": "node scripts/deploy.mjs",
+    "demo:testnet": "node scripts/demo.mjs",
+    "serve": "node scripts/serve.mjs"
+  },
+  "dependencies": {
+    "@hinkal/common": "^0.4.2",
+    "ethers": "^6.18.0"
+  },
+  "devDependencies": {
+    "ganache": "^7.9.2",
+    "solc": "^0.8.28"
+  }
+}

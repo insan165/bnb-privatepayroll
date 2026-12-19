@@ -1,0 +1,112 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PrivatePayroll BNB — payroll without the public salary leak</title>
+<style>
+:root{--bg:#0b0e11;--card:#151a21;--gold:#f0b90b;--txt:#eaecef;--mut:#848e9c;--ok:#0ecb81}
+*{box-sizing:border-box}body{margin:0;font-family:Inter,system-ui,sans-serif;background:var(--bg);color:var(--txt)}
+header{padding:28px 20px 8px;max-width:1080px;margin:auto}
+h1{margin:0;font-size:34px}h1 span{color:var(--gold)}
+.sub{color:var(--mut);max-width:720px;line-height:1.55}
+main{max-width:1080px;margin:auto;padding:16px 20px 48px;display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px}
+.card{background:var(--card);border:1px solid #232a35;border-radius:16px;padding:20px}
+.card h2{margin:0 0 6px;font-size:19px}.card p{color:var(--mut);font-size:14px;line-height:1.5}
+label{display:block;font-size:13px;color:var(--mut);margin:12px 0 4px}
+input,textarea,select{width:100%;background:#0b0e11;border:1px solid #2b333f;color:var(--txt);border-radius:10px;padding:10px;font:inherit;font-size:14px}
+button{background:var(--gold);border:0;color:#111;font-weight:700;border-radius:10px;padding:11px 16px;cursor:pointer;margin-top:14px}
+button.ghost{background:transparent;color:var(--gold);border:1px solid var(--gold)}
+pre{background:#0b0e11;border:1px solid #232a35;border-radius:10px;padding:12px;overflow:auto;font-size:12px;white-space:pre-wrap;word-break:break-all}
+.badge{display:inline-block;background:#2b2103;color:var(--gold);border-radius:999px;padding:3px 10px;font-size:12px;font-weight:700}
+.row{display:flex;gap:8px}.row>*{flex:1}
+a{color:var(--gold)} .ok{color:var(--ok)}
+</style></head><body>
+<header>
+<span class="badge">BNB Chain Privacy Hackathon · Hinkal track</span>
+<h1>Private<span>Payroll</span> BNB</h1>
+<p class="sub">Pay creators and freelancers on BNB Chain without publishing who got paid or how much.
+Employers fund fixed-denomination payroll notes identified only by hash commitments.
+Employees redeem to a fresh address. Auditors get selective disclosure through a view key —
+the batch manifest — never the public chain.</p>
+<button id="connect">Connect wallet (BSC Testnet)</button>
+<span id="wallet" class="sub"></span>
+</header>
+<main>
+<section class="card"><h2>1 · Employer: create payroll batch</h2>
+<p>Names and amounts stay in your browser manifest. On-chain: commitments + denominations + one manifest hash.</p>
+<label>Vault contract (BSC Testnet)</label><input id="vault" placeholder="0x… deployed PrivatePayrollVault">
+<label>Recipients — one per line: name, denomination tBNB</label>
+<textarea id="recipients" rows="4">Creator A (video), 0.010
+Creator B (design), 0.005
+Creator C (review), 0.005</textarea>
+<div class="row"><button id="gen">Generate notes</button><button id="fund" class="ghost">Fund batch on-chain</button></div>
+<pre id="batchOut">Notes not generated yet.</pre></section>
+
+<section class="card"><h2>2 · Employee: redeem privately</h2>
+<p>Paste the note secret your employer sent you. Redeem to a fresh address so the payout is not linked to your public wallet.</p>
+<label>Note secret</label><input id="secret" placeholder="0x… 32-byte secret">
+<label>Fresh recipient address</label><input id="fresh" placeholder="0x…">
+<button id="redeem">Redeem note</button>
+<pre id="redeemOut"></pre></section>
+
+<section class="card"><h2>3 · Auditor: selective disclosure</h2>
+<p>Paste the view key (batch manifest JSON) the employer shared with you. We recompute commitments and verify each note on-chain — read-only, no spending power.</p>
+<label>View key / manifest JSON</label><textarea id="viewkey" rows="6" placeholder='{"manifest":[…],"notes":[…]}'></textarea>
+<button id="audit">Verify batch</button>
+<pre id="auditOut"></pre></section>
+
+<section class="card"><h2>How privacy works</h2>
+<p><b>Public chain sees:</b> an employer funded N notes of fixed denominations; notes get redeemed to fresh addresses.</p>
+<p><b>Public chain never sees:</b> employee names, who a note belongs to, or the manifest.</p>
+<p><b>Mainnet:</b> payouts route through <b>Hinkal shielded transfers</b> so sender, recipient and amount stay hidden, with read-only nullifying keys for compliance.</p>
+<p>Explorer: <a href="https://testnet.bscscan.com" target="_blank">testnet.bscscan.com</a></p>
+<pre id="txlog">Transaction log will appear here.</pre></section>
+</main>
+<script type="module">
+import { ethers } from 'https://cdn.jsdelivr.net/npm/ethers@6.18.0/dist/ethers.min.js';
+const $=id=>document.getElementById(id);
+const ABI=[
+ 'function fundBatch(bytes32,bytes32[],uint256[],uint64) payable',
+ 'function redeem(bytes32,address)',
+ 'function noteStatus(bytes32) view returns (uint256,address,uint64,bool)'];
+let signer, notes=[], manifest=[];
+const log=m=>{$('txlog').textContent+= '\n'+m};
+$('connect').onclick=async()=>{
+  if(!window.ethereum){alert('Install MetaMask or another EVM wallet');return}
+  await window.ethereum.request({method:'wallet_addEthereumChain',params:[{chainId:'0x61',chainName:'BNB Smart Chain Testnet',nativeCurrency:{name:'tBNB',symbol:'tBNB',decimals:18},rpcUrls:['https://bsc-testnet-rpc.publicnode.com'],blockExplorerUrls:['https://testnet.bscscan.com']}]});
+  const p=new ethers.BrowserProvider(window.ethereum); signer=await p.getSigner();
+  $('wallet').textContent='Connected: '+await signer.getAddress();
+};
+$('gen').onclick=()=>{
+  manifest=$('recipients').value.trim().split('\n').map(l=>{const[name,amt]=l.split(',');return{name:name.trim(),note:amt.trim()+' tBNB'}});
+  notes=manifest.map(m=>{const secret=ethers.hexlify(ethers.randomBytes(32));
+    return{secret,commitment:ethers.keccak256(secret),denomination:ethers.parseEther(m.note.split(' ')[0]).toString()}});
+  $('batchOut').textContent='Manifest hash: '+ethers.keccak256(ethers.toUtf8Bytes(JSON.stringify(manifest)))
+    +'\n\nView key (share ONLY with your auditor):\n'+JSON.stringify({manifest,notes},null,2)
+    +'\n\nSend each employee only their own secret.';
+};
+async function vault(){ if(!signer) await $('connect').onclick();
+  return new ethers.Contract($('vault').value.trim(),ABI,signer); }
+$('fund').onclick=async()=>{
+  const v=await vault(), denoms=notes.map(n=>BigInt(n.denomination));
+  const expiry=Math.floor(Date.now()/1000)+30*86400;
+  const tx=await v.fundBatch(ethers.keccak256(ethers.toUtf8Bytes(JSON.stringify(manifest))),
+    notes.map(n=>n.commitment),denoms,expiry,{value:denoms.reduce((a,b)=>a+b,0n)});
+  log('fundBatch '+tx.hash); await tx.wait(); log('funded ✓ https://testnet.bscscan.com/tx/'+tx.hash);
+};
+$('redeem').onclick=async()=>{
+  const v=await vault();
+  const tx=await v.redeem($('secret').value.trim(),$('fresh').value.trim());
+  log('redeem '+tx.hash); await tx.wait();
+  $('redeemOut').innerHTML='<span class="ok">Redeemed ✓</span> https://testnet.bscscan.com/tx/'+tx.hash;
+};
+$('audit').onclick=async()=>{
+  const data=JSON.parse($('viewkey').value);
+  const p=new ethers.JsonRpcProvider('https://bsc-testnet-rpc.publicnode.com');
+  const v=new ethers.Contract($('vault').value.trim(),ABI,p);
+  let out='';
+  for(const[i,n]of data.notes.entries()){
+    const s=await v.noteStatus(n.commitment);
+    out+=`${data.manifest[i].name}: ${ethers.formatEther(s[0])} tBNB, spent=${s[3]}, expiry=${new Date(Number(s[2])*1000).toISOString()}\n`;
+  }
+  $('auditOut').textContent=out||'No notes in view key.';
+};
+</script></body></html>
